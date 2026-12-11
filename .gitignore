@@ -1,0 +1,14 @@
+# Node
+node_modules/
+
+# Bara data aur private files
+ml-service/data/raw/
+ml-service/data/processed/
+uploads/resumes/
+_old_backup/
+.env
+
+# Windows/editor
+.DS_Store
+Thumbs.db
+.vscode/

@@ -1,0 +1,22 @@
+{
+  "name": "ml-service",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "@tensorflow/tfjs": "^4.22.0",
+    "cors": "^2.8.6",
+    "express": "^5.3.0",
+    "mammoth": "^1.13.1",
+    "mysql2": "^3.26.6",
+    "natural": "^8.2.6",
+    "pdf-parse": "^2.4.5"
+  }
+}
