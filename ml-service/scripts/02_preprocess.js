@@ -1,18 +1,19 @@
 // scripts/02_preprocess.js
-// postings.csv ko saaf karta hai, duplicates hatata hai, aur jobs ko 24 categories mein map karta hai.
+// Cleans postings.csv, removes duplicates and maps every job to a category.
 
 const fs = require('fs');
 const path = require('path');
 const { parse } = require('csv-parse');
+const { clean } = require('../src/textUtils');
 
 const IN = path.join(__dirname, '..', 'data', 'raw', 'postings.csv');
 const OUT = path.join(__dirname, '..', 'data', 'processed', 'jobs_clean.jsonl');
 const REPORT = path.join(__dirname, '..', 'data', 'processed', 'preprocess_report.json');
 
-// word boundary helper (".net", "c++" jaisi cheezon ke liye bhi chalta hai)
+// Word-boundary helper (also works for terms like ".net")
 const rx = (words) => new RegExp('(^|[^a-z0-9])(' + words + ')($|[^a-z0-9])');
 
-// Priority order important hai: pehla match jeet-ta hai
+// Order matters: the first matching rule wins.
 const RULES = [
   ['Advocate', rx('attorney|lawyer|paralegal|legal counsel|legal assistant|litigation|counsel')],
   ['Healthcare', rx('nurse|nursing|rn|lpn|physician|doctor|medical|clinical|therapist|dental|dentist|pharmac\\w*|patient|caregiver|hospital|surgeon|radiolog\\w*|phlebotom\\w*|counselor|health ?care')],
@@ -40,27 +41,33 @@ const RULES = [
   ['Engineering', rx('engineer|engineering|mechanical|civil|electrical|chemical|manufacturing|technician|quality control|cad')],
 ];
 
+// Extra rules for job families that were left in "Other" (applied after RULES)
+const EXTRA_RULES = [
+  ['Sales', rx('sales\\w*|salesperson|salesman|account representative')],
+  ['Healthcare', rx('pathologist|behavior\\w*|bcba|speech|occupational|physical therapist|medical assistant|technologist|paramedic|dietitian|veterinar\\w*|aide')],
+  ['Retail', rx('store|retail|cashier|merchandis\\w*|stocker|grocery|supermarket|shop|sales floor|team member')],
+  ['Logistics', rx('warehouse|logistics|supply chain|driver|delivery|shipping|receiving|material handler|forklift|dispatcher|courier|truck|freight|inventory|buyer|procurement|purchasing')],
+  ['Hospitality', rx('restaurant|hotel|housekeep\\w*|server|bartender|barista|hospitality|front desk|guest|concierge|dining|host|hostess')],
+  ['Administrative', rx('administrative|receptionist|secretary|executive assistant|office administrator|office manager|data entry|clerk')],
+  ['Manufacturing', rx('production|plant|maintenance|machine operator|assembler|operator|fabricat\\w*|packaging|manufactur\\w*')],
+  ['Management', rx('manager|director|operations|program|project|product|lead|executive|supervisor|president|vice president|vp')],
+  ['Administrative', rx('assistant|coordinator|office|administrator')],
+  ['Digital-Media', rx('technical writer|writer')],
+  ['Consultant', rx('business analyst|analyst|strategy|specialist')],
+];
+
 function mapCategory(title) {
   const t = title.toLowerCase();
   for (const [cat, re] of RULES) if (re.test(t)) return cat;
+  for (const [cat, re] of EXTRA_RULES) if (re.test(t)) return cat;
   return 'Other';
 }
 
-function clean(s) {
-  return String(s || '')
-    .replace(/<[^>]*>/g, ' ')
-    .replace(/&[a-z]+;/gi, ' ')
-    .replace(/https?:\/\/\S+|www\.\S+/gi, ' ')
-    .replace(/\S+@\S+\.\S+/g, ' ')
-    .toLowerCase()
-    .replace(/[^a-z0-9+#.\s]/g, ' ')
-    .replace(/(^|\s)\.+|\.+(?=\s|$)/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
 (async () => {
-  if (!fs.existsSync(IN)) { console.error('postings.csv nahi mili'); process.exit(1); }
+  if (!fs.existsSync(IN)) {
+    console.error('postings.csv not found: ' + IN);
+    process.exit(1);
+  }
 
   const out = fs.createWriteStream(OUT);
   const parser = fs.createReadStream(IN).pipe(
@@ -106,22 +113,22 @@ function clean(s) {
   out.end();
 
   console.log('\n=== PREPROCESSING REPORT ===');
-  console.log('Total rows padhi:', total);
-  console.log('Chhoti/khali description hata di:', droppedShort);
-  console.log('Duplicates hata diye:', droppedDup);
-  console.log('Final jobs rakhi:', kept);
+  console.log('Total rows read:', total);
+  console.log('Removed (empty/short description):', droppedShort);
+  console.log('Removed (duplicates):', droppedDup);
+  console.log('Final jobs kept:', kept);
 
   console.log('\n--- Category counts ---');
   Object.entries(catCount).sort((a, b) => b[1] - a[1])
     .forEach(([c, n]) => console.log(String(n).padStart(7), c));
 
   const mapped = kept - (catCount['Other'] || 0);
-  console.log('\nCategory mili (Other ke ilawa):', mapped, '(' + ((mapped / kept) * 100).toFixed(1) + '%)');
+  console.log('\nLabeled jobs (excluding "Other"):', mapped, '(' + ((mapped / kept) * 100).toFixed(1) + '%)');
 
-  console.log('\n--- "Other" mein sab se zyada titles (rules behtar karne ke liye) ---');
+  console.log('\n--- Most frequent titles still in "Other" ---');
   Object.entries(otherTitles).sort((a, b) => b[1] - a[1]).slice(0, 40)
     .forEach(([t, n]) => console.log(String(n).padStart(5), t));
 
   fs.writeFileSync(REPORT, JSON.stringify({ total, droppedShort, droppedDup, kept, catCount }, null, 2));
-  console.log('\nFile ban gayi:', OUT);
+  console.log('\nOutput file written:', OUT);
 })();
