@@ -12,10 +12,17 @@ const parser = require('./resumeParser');
 const classifier = require('./classifier');
 
 const WEIGHTS = { skills: 0.4, text: 0.2, category: 0.2, eduExp: 0.2 };
-const TEXT_SIM_CEILING = 0.35; // a cosine of 0.35 or more counts as a full text match
+const TEXT_SIM_CEILING = 0.30; // a cosine of 0.30 or more counts as a full text match
+
+// Skill score smoothing: a job with only 1-2 recognised skills should not get a perfect skill score.
+// score = (matched + PRIOR * K) / (required + K)
+const SMOOTH_K = 2;
+const SMOOTH_PRIOR = 0.25;
 
 function dot(a, b) { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s; }
 function cosineProbs(a, b) { const d = dot(a, b), n = Math.sqrt(dot(a, a) * dot(b, b)); return n ? d / n : 0; }
+// The network is very confident, so compare softened (square-root) probabilities: near-miss categories still count a little.
+function soften(p) { const o = new Float64Array(p.length); for (let i = 0; i < p.length; i++) o[i] = Math.sqrt(p[i]); return o; }
 
 function toDense(vec, V) {
   const d = new Float32Array(V);
@@ -33,6 +40,7 @@ function prepareResume(text) {
     analysis,
     dense: toDense(vec, classifier.vocabSize()),
     probs: cat.probs,
+    soft: soften(cat.probs),
     topCategories: cat.top,
     skillNames: new Set(analysis.skills.map((s) => s.name)),
   };
@@ -54,14 +62,17 @@ function prepareJob(job) {
   const levels = parser.detectEducationLevels([job.qualifications, job.description].filter(Boolean).join(' '));
   const vec = ml.vectorize(clean(full).slice(0, 4000), classifier.getVocab());
 
-  return {
+  const prepared = {
     job,
     required,
     reqEdu: levels.length ? Math.min(...levels) : 0,
     reqYears: parser.requiredYearsFromText([job.experience, job.description].filter(Boolean).join(' ')),
     dense: toDense(vec, classifier.vocabSize()),
     probs: classifier.predict(full).probs,
+    soft: null,
   };
+  prepared.soft = soften(prepared.probs);
+  return prepared;
 }
 
 // ----- scoring -----
@@ -69,10 +80,11 @@ function scoreJob(resume, jp) {
   const matched = jp.required.filter((s) => resume.skillNames.has(s.name));
   const missing = jp.required.filter((s) => !resume.skillNames.has(s.name));
 
-  const skillsS = jp.required.length ? matched.length / jp.required.length : null;
+  const skillsRaw = jp.required.length ? matched.length / jp.required.length : null;
+  const skillsS = skillsRaw === null ? null : (matched.length + SMOOTH_PRIOR * SMOOTH_K) / (jp.required.length + SMOOTH_K);
   const rawCos = dot(resume.dense, jp.dense);
   const textS = Math.min(1, rawCos / TEXT_SIM_CEILING);
-  const catS = cosineProbs(resume.probs, jp.probs);
+  const catS = cosineProbs(resume.soft, jp.soft);
 
   const eduS = jp.reqEdu === 0 ? 1 : Math.min(1, resume.analysis.education.level / jp.reqEdu);
   const expS = jp.reqYears === 0 ? 1 : Math.min(1, resume.analysis.experienceYears / jp.reqYears);
@@ -94,6 +106,7 @@ function scoreJob(resume, jp) {
     level: score >= 75 ? 'High' : score >= 50 ? 'Moderate' : 'Low',
     breakdown: {
       skills: skillsS === null ? null : Math.round(skillsS * 100),
+      skillsRaw: skillsRaw === null ? null : Math.round(skillsRaw * 100),
       text: Math.round(textS * 100),
       category: Math.round(catS * 100),
       eduExp: Math.round(eduExpS * 100),
