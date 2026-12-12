@@ -28,6 +28,8 @@ const BATCH = 128;
 const EPOCHS = +process.env.EPOCHS || 8;
 const LR = 0.002;
 const PATIENCE = 2;
+const QUICK = !!process.env.EPOCHS; // quick test runs must never overwrite the real model
+const SUFFIX = QUICK ? '_quick' : '';
 
 async function loadJobs() {
   const rl = readline.createInterface({ input: fs.createReadStream(JOBS_FILE), crlfDelay: Infinity });
@@ -126,10 +128,10 @@ function predictProbs(model, vecs, V) {
 
   // ----- model -----
   const model = tf.sequential();
-  model.add(tf.layers.dense({ inputShape: [V], units: HIDDEN, activation: 'relu', kernelRegularizer: tf.regularizers.l2({ l2: 1e-5 }) }));
-  model.add(tf.layers.dropout({ rate: DROPOUT }));
-  model.add(tf.layers.dense({ units: K, activation: 'softmax' }));
-  model.compile({ optimizer: tf.train.adam(LR), loss: 'categoricalCrossentropy' });
+      model.add(tf.layers.dense({ inputShape: [V], units: HIDDEN, activation: 'relu', kernelRegularizer: tf.regularizers.l2({ l2: 1e-5 }), kernelInitializer: tf.initializers.glorotUniform({ seed: SEED }) }));
+  model.add(tf.layers.dropout({ rate: DROPOUT, seed: SEED }));
+  model.add(tf.layers.dense({ units: K, activation: 'softmax', kernelInitializer: tf.initializers.glorotUniform({ seed: SEED + 1 }) }));
+    model.compile({ optimizer: tf.train.adam(LR), loss: 'categoricalCrossentropy' });
   model.summary();
 
   const evalResumes = (vecs, docs, probs) => {
@@ -203,13 +205,13 @@ function predictProbs(model, vecs, V) {
   // ----- save (plain JSON, so the API can load it without TensorFlow.js) -----
   const r4 = (arr) => Array.from(arr, (x) => Math.round(x * 10000) / 10000);
   fs.mkdirSync(MODEL_DIR, { recursive: true });
-  fs.writeFileSync(path.join(MODEL_DIR, 'nn_model.json'), JSON.stringify({
+fs.writeFileSync(path.join(MODEL_DIR, 'nn_model' + SUFFIX + '.json'), JSON.stringify({
     type: 'tfidf-dense-neural-network',
     hidden: HIDDEN, classes, resumeClasses,
     vocab: vocab.list, idf: r4(vocab.idf),
     weights: best.weights.map((w) => ({ shape: w.shape, data: r4(w.data) })),
   }));
-  fs.writeFileSync(path.join(MODEL_DIR, 'nn_metrics.json'), JSON.stringify({
+fs.writeFileSync(path.join(MODEL_DIR, 'nn_metrics' + SUFFIX + '.json'), JSON.stringify({
     bestEpoch: best.epoch,
     config: { MAX_VOCAB, MAX_JOBS_PER_CLASS, RESUME_REPEAT, HIDDEN, DROPOUT, BATCH, LR },
     resumeTest: nnTest,
