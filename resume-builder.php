@@ -296,6 +296,10 @@ if ($show_preview) {
             <?php echo cb_section_title('Preview', 'Your Resume'); ?>
             <div class="text-center mb-4 no-print">
                 <a href="resume-builder.php?download=1" class="btn btn-primary"><i class="fa-solid fa-download me-2"></i>Download Resume (.txt)</a>
+                <form method="post" action="ml-analysis.php" class="d-inline ms-2">
+                    <input type="hidden" name="source" value="builder">
+                    <button type="submit" class="btn btn-outline-primary"><i class="fa-solid fa-wand-magic-sparkles me-2"></i>Analyze with AI</button>
+                </form>
                 <p class="small text-muted mt-2 mb-0">Tip: press Ctrl + P (Cmd + P on Mac) and choose "Save as PDF" for a PDF copy.</p>
             </div>
             <article class="resume-sheet">
